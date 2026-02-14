@@ -1,0 +1,110 @@
+# Adult/Blocked Words List
+# One word per line
+# Lines starting with # are comments
+# Add or remove words as needed
+
+# Explicit content
+xxx
+porn
+porno
+pornography
+adult
+nsfw
+nude
+nudes
+naked
+sex
+sexy
+sexo
+erotic
+erotica
+fetish
+hentai
+milf
+dildo
+vibrator
+escort
+escorts
+hookup
+hookups
+onlyfans
+camgirl
+camgirls
+stripper
+strippers
+playboy
+penthouse
+brazzers
+xvideos
+xnxx
+redtube
+youporn
+pornhub
+
+# Profanity
+fuck
+fucking
+fucked
+fucker
+shit
+shitty
+bitch
+bitches
+asshole
+bastard
+damn
+crap
+piss
+cock
+cocks
+dick
+dicks
+pussy
+pussies
+cunt
+cunts
+whore
+whores
+slut
+sluts
+
+# Gambling (optional - uncomment if needed)
+# casino
+# casinos
+# poker
+# gambling
+# betting
+# slot
+# slots
+# jackpot
+# roulette
+# blackjack
+
+# Scam/Spam indicators
+scam
+scams
+phishing
+malware
+virus
+hack
+hacked
+hacker
+hackers
+cracked
+keygen
+warez
+torrent
+torrents
+pirate
+pirated
+piracy
+
+# Drugs
+cocaine
+heroin
+meth
+cannabis
+marijuana
+weed
+drugs
+dealer

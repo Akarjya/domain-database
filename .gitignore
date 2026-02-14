@@ -1,0 +1,42 @@
+# ============================================
+# Domain Database - Git Ignore
+# ============================================
+
+# Environment variables (IMPORTANT - contains API keys)
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Data folders (keep structure, ignore contents)
+data/imports/*
+!data/imports/.gitkeep
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.temp
