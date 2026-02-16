@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Domain Checker - Find Available Indexed Domains</title>
+    <title>Domain Checker - Find Indexed Expired Domains</title>
     
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -80,7 +80,7 @@
                             🔍 Domain Search
                         </a>
                         <a href="/domain-checker" class="px-4 py-2 text-sm font-medium rounded-lg bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 transition-colors">
-                            ✅ Domain Checker
+                            ⚡ Fast Index Checker
                         </a>
                     </nav>
                 </div>
@@ -110,8 +110,8 @@
         
         <!-- Page Header -->
         <div class="mb-8">
-            <h2 class="text-2xl font-bold text-slate-800 dark:text-white">Expired Domain Finder</h2>
-            <p class="text-slate-600 dark:text-slate-400 mt-1">Check if expired domains are indexed in Google and available for registration</p>
+            <h2 class="text-2xl font-bold text-slate-800 dark:text-white">⚡ Fast Index Checker</h2>
+            <p class="text-slate-600 dark:text-slate-400 mt-1">Check Google index status at high speed (25 concurrent requests)</p>
         </div>
         
         <!-- Input Section -->
@@ -130,7 +130,7 @@
                         Paste domains (one per line)
                     </label>
                     <textarea id="domains-input" rows="10" 
-                        placeholder="example1.com&#10;example2.com&#10;example3.com&#10;...&#10;&#10;Paste your expired domains here (one per line)"
+                        placeholder="example1.com&#10;example2.com&#10;example3.com&#10;...&#10;&#10;Paste your expired domains here (one per line)&#10;Max 500 domains per job"
                         class="w-full px-4 py-3 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-800 dark:text-white placeholder-slate-400 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 font-mono text-sm resize-y"></textarea>
                 </div>
                 
@@ -138,7 +138,7 @@
                 <div class="flex items-center justify-between flex-wrap gap-4">
                     <div class="flex items-center space-x-4">
                         <span id="domain-count" class="text-sm text-slate-500 dark:text-slate-400 font-medium">0 domains</span>
-                        <span class="text-xs text-slate-400 dark:text-slate-500">Estimated cost: ~$<span id="estimated-cost">0.00</span> (Serper.dev)</span>
+                        <span class="text-xs text-slate-400 dark:text-slate-500">Est. time: ~<span id="estimated-time">0</span>s | Cost: ~$<span id="estimated-cost">0.00</span></span>
                     </div>
                     <div class="flex items-center space-x-3">
                         <button onclick="clearInput()" class="px-4 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 text-sm font-medium rounded-lg transition-colors">
@@ -149,7 +149,7 @@
                             <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
                             </svg>
-                            Start Checking
+                            Start Fast Check
                         </button>
                     </div>
                 </div>
@@ -160,45 +160,30 @@
         <div id="progress-section" class="hidden bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 p-6 mb-6">
             <h3 class="text-lg font-semibold text-slate-800 dark:text-white mb-4 flex items-center">
                 <span class="spinner mr-3" id="progress-spinner"></span>
-                Processing...
+                <span id="progress-title">Processing...</span>
             </h3>
             
             <div class="space-y-4">
-                <!-- Step 1 Progress -->
+                <!-- Progress Bar -->
                 <div>
                     <div class="flex justify-between text-sm mb-1.5">
-                        <span class="text-slate-700 dark:text-slate-300 font-medium">Step 1: Google Index Check</span>
-                        <span id="step1-progress-text" class="text-slate-500 dark:text-slate-400">0/0</span>
+                        <span class="text-slate-700 dark:text-slate-300 font-medium">Google Index Check (25 concurrent)</span>
+                        <span id="progress-text" class="text-slate-500 dark:text-slate-400">0/0 (0%)</span>
                     </div>
                     <div class="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-3">
-                        <div id="step1-progress-bar" class="bg-primary-500 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
-                    </div>
-                </div>
-                
-                <!-- Step 2 Progress -->
-                <div>
-                    <div class="flex justify-between text-sm mb-1.5">
-                        <span class="text-slate-700 dark:text-slate-300 font-medium">Step 2: Availability Check</span>
-                        <span id="step2-progress-text" class="text-slate-500 dark:text-slate-400">Waiting...</span>
-                    </div>
-                    <div class="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-3">
-                        <div id="step2-progress-bar" class="bg-green-500 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        <div id="progress-bar" class="bg-primary-500 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
                     </div>
                 </div>
                 
                 <!-- Live Stats -->
-                <div class="grid grid-cols-3 gap-4 pt-4">
+                <div class="grid grid-cols-2 gap-4 pt-4">
                     <div class="bg-slate-50 dark:bg-slate-700/50 rounded-lg p-4 text-center">
                         <p class="text-3xl font-bold text-primary-600 dark:text-primary-400" id="stat-indexed">0</p>
                         <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Indexed in Google</p>
                     </div>
                     <div class="bg-slate-50 dark:bg-slate-700/50 rounded-lg p-4 text-center">
-                        <p class="text-3xl font-bold text-yellow-600 dark:text-yellow-400" id="stat-homepage">0</p>
-                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Homepage Indexed</p>
-                    </div>
-                    <div class="bg-slate-50 dark:bg-slate-700/50 rounded-lg p-4 text-center">
-                        <p class="text-3xl font-bold text-green-600 dark:text-green-400" id="stat-available">0</p>
-                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Available</p>
+                        <p class="text-3xl font-bold text-green-600 dark:text-green-400" id="stat-homepage">0</p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Homepage Indexed ✓</p>
                     </div>
                 </div>
             </div>
@@ -209,20 +194,10 @@
             
             <!-- Results Header -->
             <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div class="flex items-center space-x-4 flex-wrap gap-2">
-                    <h3 class="text-lg font-semibold text-slate-800 dark:text-white">Results</h3>
-                    
-                    <!-- Result Type Tabs -->
-                    <div class="flex bg-slate-100 dark:bg-slate-700 rounded-lg p-1">
-                        <button id="tab-homepage" onclick="switchResultTab('homepage_indexed')" 
-                            class="px-3 py-1.5 text-sm font-medium rounded-md transition-colors bg-white dark:bg-slate-600 text-primary-600 dark:text-primary-300 shadow-sm">
-                            ✅ Homepage Indexed (<span id="count-homepage">0</span>)
-                        </button>
-                        <button id="tab-no-homepage" onclick="switchResultTab('no_homepage')" 
-                            class="px-3 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-600 dark:text-slate-400">
-                            ⚠️ No Homepage (<span id="count-no-homepage">0</span>)
-                        </button>
-                    </div>
+                <div class="flex items-center space-x-4">
+                    <h3 class="text-lg font-semibold text-slate-800 dark:text-white">
+                        ✅ Homepage Indexed Domains (<span id="result-count">0</span>)
+                    </h3>
                 </div>
                 
                 <!-- Export Button -->
@@ -242,8 +217,7 @@
                             <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Domain</th>
                             <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Indexed Pages</th>
                             <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Homepage</th>
-                            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Available</th>
-                            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Premium</th>
+                            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Wayback</th>
                         </tr>
                     </thead>
                     <tbody id="results-table" class="divide-y divide-slate-200 dark:divide-slate-700">
@@ -257,7 +231,7 @@
                 <svg class="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                 </svg>
-                <p class="text-slate-500 dark:text-slate-400">No domains found in this category</p>
+                <p class="text-slate-500 dark:text-slate-400">No domains with homepage indexed found</p>
             </div>
             
             <!-- Copy Button -->

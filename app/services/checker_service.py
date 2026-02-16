@@ -1,6 +1,6 @@
 """
 Domain Checker Service
-Main processing logic for domain checking jobs
+Simplified for Google Index checking only (no availability check)
 """
 import uuid
 import sqlite3
@@ -69,7 +69,6 @@ def init_checker_tables():
     # Indexes for performance
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_checks_job_id ON domain_checks(job_id)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_checks_status ON domain_checks(status)')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_checks_available ON domain_checks(is_available)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_checks_homepage ON domain_checks(homepage_indexed)')
     
     conn.commit()
@@ -79,7 +78,7 @@ def init_checker_tables():
 
 
 class DomainChecker:
-    """Handles domain checking job processing"""
+    """Handles domain checking job processing - Google Index only"""
     
     def __init__(self, conn=None):
         self.conn = conn or get_checker_connection()
@@ -110,7 +109,7 @@ class DomainChecker:
         return job_id
     
     def get_job_status(self, job_id: str) -> Optional[Dict[str, Any]]:
-        """Get current job status and progress"""
+        """Get current job status and progress (simplified - only index check)"""
         cursor = self.conn.cursor()
         
         cursor.execute('SELECT * FROM checker_jobs WHERE id = ?', (job_id,))
@@ -124,52 +123,33 @@ class DomainChecker:
         
         step1_total = job["step1_total"] or 0
         step1_completed = job["step1_completed"] or 0
-        step2_total = job["step2_total"] or 0
-        step2_completed = job["step2_completed"] or 0
         
         return {
             "job_id": job["id"],
             "status": job["status"],
             "total_domains": job["total_domains"],
             "progress": {
-                "step1": {
-                    "name": "Google Index Check",
-                    "completed": step1_completed,
-                    "total": step1_total,
-                    "percentage": round((step1_completed / step1_total * 100) if step1_total > 0 else 0)
-                },
-                "step2": {
-                    "name": "Availability Check",
-                    "completed": step2_completed,
-                    "total": step2_total,
-                    "percentage": round((step2_completed / step2_total * 100) if step2_total > 0 else 0)
-                }
+                "completed": step1_completed,
+                "total": step1_total,
+                "percentage": round((step1_completed / step1_total * 100) if step1_total > 0 else 0)
             },
             "stats": {
                 "indexed": job["indexed_count"] or 0,
-                "homepage_indexed": job["homepage_indexed_count"] or 0,
-                "available": job["available_count"] or 0
+                "homepage_indexed": job["homepage_indexed_count"] or 0
             },
             "created_at": job["created_at"],
             "completed_at": job["completed_at"]
         }
     
     def get_pending_domains(self, job_id: str, step: int = 1) -> List[Dict]:
-        """Get domains pending for a specific step"""
+        """Get domains pending for index check"""
         cursor = self.conn.cursor()
         
-        if step == 1:
-            # Get all pending domains for index check
-            cursor.execute('''
-                SELECT id, domain FROM domain_checks 
-                WHERE job_id = ? AND status = 'pending'
-            ''', (job_id,))
-        else:
-            # Get domains that passed step 1 (homepage indexed) and need availability check
-            cursor.execute('''
-                SELECT id, domain FROM domain_checks 
-                WHERE job_id = ? AND homepage_indexed = 1 AND is_available IS NULL
-            ''', (job_id,))
+        # Get all pending domains for index check
+        cursor.execute('''
+            SELECT id, domain FROM domain_checks 
+            WHERE job_id = ? AND status = 'pending'
+        ''', (job_id,))
         
         return [{"id": row["id"], "domain": row["domain"]} for row in cursor.fetchall()]
     
@@ -196,35 +176,10 @@ class DomainChecker:
             result.get("indexed_pages", 0),
             homepage_indexed,
             result.get("homepage_url"),
-            "error" if result.get("error") else "step1_done",
+            "error" if result.get("error") else "completed",
             result.get("error"),
             datetime.now().isoformat(),
             check_id
-        ))
-        
-        self.conn.commit()
-    
-    def update_availability_result(self, domain: str, job_id: str, result: Dict):
-        """Update availability result for a domain"""
-        cursor = self.conn.cursor()
-        
-        # Convert booleans to integers for SQLite
-        is_available = 1 if result.get("is_available") else 0 if result.get("is_available") is False else None
-        is_premium = 1 if result.get("is_premium") else 0
-        
-        cursor.execute('''
-            UPDATE domain_checks SET
-                is_available = ?,
-                is_premium = ?,
-                status = 'completed',
-                checked_at = ?
-            WHERE job_id = ? AND LOWER(domain) = LOWER(?)
-        ''', (
-            is_available,
-            is_premium,
-            datetime.now().isoformat(),
-            job_id,
-            domain
         ))
         
         self.conn.commit()
@@ -233,7 +188,7 @@ class DomainChecker:
         """Recalculate and update job progress"""
         cursor = self.conn.cursor()
         
-        # Count step 1 progress (not pending anymore)
+        # Count completed (not pending anymore)
         cursor.execute('''
             SELECT COUNT(*) FROM domain_checks 
             WHERE job_id = ? AND status != 'pending'
@@ -254,38 +209,18 @@ class DomainChecker:
         ''', (job_id,))
         homepage_indexed_count = cursor.fetchone()[0]
         
-        # Count step 2 progress (availability checked)
-        cursor.execute('''
-            SELECT COUNT(*) FROM domain_checks 
-            WHERE job_id = ? AND is_available IS NOT NULL
-        ''', (job_id,))
-        step2_completed = cursor.fetchone()[0]
-        
-        # Count available
-        cursor.execute('''
-            SELECT COUNT(*) FROM domain_checks 
-            WHERE job_id = ? AND is_available = 1
-        ''', (job_id,))
-        available_count = cursor.fetchone()[0]
-        
         # Update job
         cursor.execute('''
             UPDATE checker_jobs SET
                 step1_completed = ?,
-                step2_total = ?,
-                step2_completed = ?,
                 indexed_count = ?,
                 homepage_indexed_count = ?,
-                available_count = ?,
                 updated_at = ?
             WHERE id = ?
         ''', (
             step1_completed,
-            homepage_indexed_count,  # Step 2 only runs on homepage indexed
-            step2_completed,
             indexed_count,
             homepage_indexed_count,
-            available_count,
             datetime.now().isoformat(),
             job_id
         ))
@@ -305,38 +240,12 @@ class DomainChecker:
         
         self.conn.commit()
     
-    def mark_step1_domains_complete(self, job_id: str):
-        """Mark domains without homepage as completed (skip step 2)"""
+    def get_results(self, job_id: str, result_type: str = "homepage_indexed") -> List[Dict]:
+        """Get results for a completed job (only homepage indexed domains)"""
         cursor = self.conn.cursor()
         
-        # Domains that are indexed but homepage not indexed - mark as completed
-        cursor.execute('''
-            UPDATE domain_checks SET status = 'completed'
-            WHERE job_id = ? AND status = 'step1_done' AND (homepage_indexed = 0 OR homepage_indexed IS NULL)
-        ''', (job_id,))
-        
-        self.conn.commit()
-    
-    def get_results(self, job_id: str, result_type: str = "available") -> List[Dict]:
-        """Get results for a completed job"""
-        cursor = self.conn.cursor()
-        
-        if result_type == "available":
-            # Domains that are indexed with homepage AND available
-            cursor.execute('''
-                SELECT * FROM domain_checks 
-                WHERE job_id = ? AND homepage_indexed = 1 AND is_available = 1
-                ORDER BY indexed_pages DESC
-            ''', (job_id,))
-        elif result_type == "no_homepage":
-            # Domains indexed but homepage not indexed
-            cursor.execute('''
-                SELECT * FROM domain_checks 
-                WHERE job_id = ? AND is_indexed = 1 AND (homepage_indexed = 0 OR homepage_indexed IS NULL)
-                ORDER BY indexed_pages DESC
-            ''', (job_id,))
-        elif result_type == "homepage_indexed":
-            # All domains with homepage indexed (regardless of availability)
+        if result_type == "homepage_indexed":
+            # All domains with homepage indexed
             cursor.execute('''
                 SELECT * FROM domain_checks 
                 WHERE job_id = ? AND homepage_indexed = 1
@@ -356,9 +265,7 @@ class DomainChecker:
                 "domain": row["domain"],
                 "indexed_pages": row["indexed_pages"] or 0,
                 "homepage_indexed": bool(row["homepage_indexed"]),
-                "homepage_url": row["homepage_url"],
-                "is_available": bool(row["is_available"]) if row["is_available"] is not None else None,
-                "is_premium": bool(row["is_premium"]) if row["is_premium"] is not None else None
+                "homepage_url": row["homepage_url"]
             })
         
         return results

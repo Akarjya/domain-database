@@ -43,15 +43,15 @@ load_dotenv()
 DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD")
 if not DASHBOARD_PASSWORD:
     raise ValueError(
-        "❌ DASHBOARD_PASSWORD environment variable is required!\n"
-        "Set it in ServerAvatar: Application → Environment Variables"
+        "[ERROR] DASHBOARD_PASSWORD environment variable is required!\n"
+        "Set it in Railway: Service → Variables → New Variable"
     )
 
 # SECRET_KEY for session signing - generate if not provided (but recommend setting it)
 SECRET_KEY = os.getenv("SECRET_KEY")
 if not SECRET_KEY:
     SECRET_KEY = secrets.token_hex(32)
-    print("⚠️  WARNING: SECRET_KEY not set. Generated random key. Sessions will reset on restart.")
+    print("[WARNING] SECRET_KEY not set. Generated random key. Sessions will reset on restart.")
     print("   For production, set SECRET_KEY in ServerAvatar environment variables.")
 
 def generate_auth_token(password: str) -> str:

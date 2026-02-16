@@ -1,14 +1,15 @@
 /**
  * Domain Checker - Frontend JavaScript
- * Handles domain checking workflow, progress tracking, and results display
+ * Optimized for high-speed concurrent Google Index checking
+ * Shows only homepage indexed domains with Wayback Machine links
  */
 
 // ============== State ==============
 const state = {
     currentJobId: null,
     pollInterval: null,
-    currentResultType: 'homepage_indexed',
-    currentResults: []
+    currentResults: [],
+    startTime: null
 };
 
 // ============== Initialization ==============
@@ -21,7 +22,7 @@ function setupEventListeners() {
     const textarea = document.getElementById('domains-input');
     textarea.addEventListener('input', updateDomainCount);
     
-    // Allow Enter key in textarea (don't submit)
+    // Allow Ctrl+Enter to start
     textarea.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && e.ctrlKey) {
             e.preventDefault();
@@ -47,10 +48,17 @@ function updateDomainCount() {
     const textarea = document.getElementById('domains-input');
     const lines = textarea.value.split('\n');
     const domains = lines.filter(d => d.trim() && d.trim().includes('.'));
-    const count = domains.length;
+    const count = Math.min(domains.length, 500); // Max 500
     
-    document.getElementById('domain-count').textContent = `${count} domain${count !== 1 ? 's' : ''}`;
+    document.getElementById('domain-count').textContent = `${count} domain${count !== 1 ? 's' : ''}${domains.length > 500 ? ' (max 500)' : ''}`;
+    
+    // Estimated time: ~25 domains per second with concurrent requests
+    const estimatedSeconds = Math.ceil(count / 25);
+    document.getElementById('estimated-time').textContent = estimatedSeconds;
+    
+    // Cost: $1 per 1000 queries
     document.getElementById('estimated-cost').textContent = ((count / 1000) * 1).toFixed(2);
+    
     document.getElementById('start-btn').disabled = count === 0;
 }
 
@@ -85,9 +93,10 @@ async function startChecking() {
         
         if (data.success) {
             state.currentJobId = data.data.job_id;
+            state.startTime = Date.now();
             showProgressSection();
             startPolling();
-            showToast(`Processing ${data.data.total_domains} domains...`, 'success');
+            showToast(`Processing ${data.data.total_domains} domains (25 concurrent)...`, 'success');
         } else {
             showToast(data.error || data.detail || 'Failed to start', 'error');
             resetInput();
@@ -114,8 +123,8 @@ function showProgressSection() {
 }
 
 function startPolling() {
-    // Poll every 1.5 seconds
-    state.pollInterval = setInterval(pollStatus, 1500);
+    // Poll every 1 second (faster polling for fast processing)
+    state.pollInterval = setInterval(pollStatus, 1000);
     pollStatus(); // Immediate first poll
 }
 
@@ -153,76 +162,56 @@ function stopPolling() {
 }
 
 function updateProgress(status) {
-    const step1 = status.progress.step1;
-    const step2 = status.progress.step2;
+    const progress = status.progress;
     
-    // Step 1 progress
-    document.getElementById('step1-progress-bar').style.width = `${step1.percentage}%`;
-    document.getElementById('step1-progress-text').textContent = `${step1.completed}/${step1.total} (${step1.percentage}%)`;
-    
-    // Step 2 progress
-    if (step2.total > 0) {
-        document.getElementById('step2-progress-bar').style.width = `${step2.percentage}%`;
-        document.getElementById('step2-progress-text').textContent = `${step2.completed}/${step2.total} (${step2.percentage}%)`;
-    } else if (step1.percentage >= 100) {
-        document.getElementById('step2-progress-text').textContent = 'N/A (Namecheap not configured)';
-    }
+    // Update progress bar
+    document.getElementById('progress-bar').style.width = `${progress.percentage}%`;
+    document.getElementById('progress-text').textContent = `${progress.completed}/${progress.total} (${progress.percentage}%)`;
     
     // Stats
     document.getElementById('stat-indexed').textContent = status.stats.indexed;
     document.getElementById('stat-homepage').textContent = status.stats.homepage_indexed;
-    document.getElementById('stat-available').textContent = status.stats.available;
+    
+    // Update title with speed estimate
+    if (progress.completed > 0 && state.startTime) {
+        const elapsed = (Date.now() - state.startTime) / 1000;
+        const speed = (progress.completed / elapsed).toFixed(1);
+        document.getElementById('progress-title').textContent = `Processing... (${speed} domains/sec)`;
+    }
 }
 
 // ============== Results ==============
 async function onJobCompleted() {
+    // Calculate final speed
+    const elapsed = ((Date.now() - state.startTime) / 1000).toFixed(1);
+    
     // Hide spinner, update text
     document.getElementById('progress-spinner').style.display = 'none';
-    document.querySelector('#progress-section h3').innerHTML = '✅ Processing Completed!';
+    document.getElementById('progress-title').textContent = `✅ Completed in ${elapsed}s`;
     
-    showToast('Processing completed!', 'success');
+    showToast(`Completed in ${elapsed} seconds!`, 'success');
     
     // Load results
-    await loadResults('homepage_indexed');
+    await loadResults();
     
     // Show results section
     document.getElementById('results-section').classList.remove('hidden');
     document.getElementById('new-check-section').classList.remove('hidden');
-    
-    // Update counts
-    await updateResultCounts();
 }
 
-async function loadResults(resultType) {
-    state.currentResultType = resultType;
-    
+async function loadResults() {
     try {
-        const response = await fetch(`/api/checker/results/${state.currentJobId}?result_type=${resultType}`);
+        const response = await fetch(`/api/checker/results/${state.currentJobId}?result_type=homepage_indexed`);
         const data = await response.json();
         
         if (data.success) {
             state.currentResults = data.data.results;
+            document.getElementById('result-count').textContent = data.data.count;
             renderResults(data.data.results);
         }
     } catch (error) {
         console.error('Error loading results:', error);
         showToast('Error loading results', 'error');
-    }
-}
-
-async function updateResultCounts() {
-    try {
-        // Get homepage_indexed count
-        const homepageResp = await fetch(`/api/checker/results/${state.currentJobId}?result_type=homepage_indexed`);
-        const homepageData = await homepageResp.json();
-        document.getElementById('count-homepage').textContent = homepageData.data?.count || 0;
-        
-        // Get no_homepage count
-        const noHomeResp = await fetch(`/api/checker/results/${state.currentJobId}?result_type=no_homepage`);
-        const noHomeData = await noHomeResp.json();
-        document.getElementById('count-no-homepage').textContent = noHomeData.data?.count || 0;
-    } catch (error) {
-        console.error('Error updating counts:', error);
     }
 }
 
@@ -249,45 +238,24 @@ function renderResults(results) {
                 </span>
             </td>
             <td class="px-4 py-3">
-                ${r.homepage_indexed 
-                    ? '<span class="px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 text-xs font-medium rounded">✓ Yes</span>'
-                    : '<span class="px-2 py-1 bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-300 text-xs font-medium rounded">No</span>'
-                }
+                <span class="px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 text-xs font-medium rounded">✓ Yes</span>
             </td>
-            <td class="px-4 py-3">
-                ${r.is_available === true
-                    ? '<span class="px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 text-xs font-medium rounded">✓ Available</span>'
-                    : r.is_available === false
-                        ? '<span class="px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-xs font-medium rounded">Taken</span>'
-                        : '<span class="text-slate-400 text-xs">N/A</span>'
-                }
-            </td>
-            <td class="px-4 py-3">
-                ${r.is_premium 
-                    ? '<span class="px-2 py-1 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 text-xs font-medium rounded">Premium</span>'
-                    : '<span class="text-slate-400">-</span>'
-                }
+            <td class="px-4 py-3 text-center">
+                <button onclick="openWayback('${escapeHtml(r.domain)}')" 
+                    class="px-3 py-1.5 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 text-xs font-medium rounded-lg transition-colors inline-flex items-center">
+                    <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    Wayback
+                </button>
             </td>
         </tr>
     `).join('');
 }
 
-function switchResultTab(resultType) {
-    state.currentResultType = resultType;
-    
-    // Update tab styles
-    const tabHomepage = document.getElementById('tab-homepage');
-    const tabNoHomepage = document.getElementById('tab-no-homepage');
-    
-    if (resultType === 'homepage_indexed') {
-        tabHomepage.className = 'px-3 py-1.5 text-sm font-medium rounded-md transition-colors bg-white dark:bg-slate-600 text-primary-600 dark:text-primary-300 shadow-sm';
-        tabNoHomepage.className = 'px-3 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-600 dark:text-slate-400';
-    } else {
-        tabNoHomepage.className = 'px-3 py-1.5 text-sm font-medium rounded-md transition-colors bg-white dark:bg-slate-600 text-yellow-600 dark:text-yellow-300 shadow-sm';
-        tabHomepage.className = 'px-3 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-600 dark:text-slate-400';
-    }
-    
-    loadResults(resultType);
+function openWayback(domain) {
+    const waybackUrl = `https://web.archive.org/web/*/${domain}`;
+    window.open(waybackUrl, '_blank');
 }
 
 function exportResults() {
@@ -295,7 +263,7 @@ function exportResults() {
         showToast('No results to export', 'warning');
         return;
     }
-    window.location.href = `/api/checker/export/${state.currentJobId}?result_type=${state.currentResultType}`;
+    window.location.href = `/api/checker/export/${state.currentJobId}?result_type=homepage_indexed`;
     showToast('Export started', 'success');
 }
 
@@ -329,7 +297,7 @@ function resetChecker() {
     // Reset state
     state.currentJobId = null;
     state.currentResults = [];
-    state.currentResultType = 'homepage_indexed';
+    state.startTime = null;
     
     // Reset UI
     document.getElementById('domains-input').value = '';
@@ -341,20 +309,17 @@ function resetChecker() {
     document.getElementById('results-section').classList.add('hidden');
     document.getElementById('new-check-section').classList.add('hidden');
     
-    // Reset progress bars
-    document.getElementById('step1-progress-bar').style.width = '0%';
-    document.getElementById('step2-progress-bar').style.width = '0%';
-    document.getElementById('step1-progress-text').textContent = '0/0';
-    document.getElementById('step2-progress-text').textContent = 'Waiting...';
+    // Reset progress
+    document.getElementById('progress-bar').style.width = '0%';
+    document.getElementById('progress-text').textContent = '0/0 (0%)';
+    document.getElementById('progress-title').textContent = 'Processing...';
     
     // Reset stats
     document.getElementById('stat-indexed').textContent = '0';
     document.getElementById('stat-homepage').textContent = '0';
-    document.getElementById('stat-available').textContent = '0';
     
     // Reset spinner
     document.getElementById('progress-spinner').style.display = 'inline-block';
-    document.querySelector('#progress-section h3').innerHTML = '<span class="spinner mr-3" id="progress-spinner"></span>Processing...';
     
     updateDomainCount();
     

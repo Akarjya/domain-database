@@ -1,5 +1,6 @@
 """
 Domain Checker API Routes
+Optimized for high-speed concurrent Google Index checking
 """
 import asyncio
 from typing import List
@@ -11,15 +12,37 @@ from datetime import datetime
 
 from .services.checker_service import DomainChecker, get_checker_connection
 from .services.serper_service import check_google_index
-from .services.namecheap_service import check_availability, is_namecheap_configured
 
 router = APIRouter(prefix="/api/checker", tags=["Domain Checker"])
+
+# ============== Configuration ==============
+# Serper allows 50 requests/sec, we use 25 concurrent to be safe
+MAX_CONCURRENT_REQUESTS = 25
 
 
 # ============== Background Task Functions ==============
 
+async def check_domain_with_semaphore(semaphore: asyncio.Semaphore, item: dict, checker: DomainChecker, job_id: str, progress_counter: dict):
+    """Check a single domain with semaphore for rate limiting"""
+    async with semaphore:
+        try:
+            result = await check_google_index(item["domain"])
+            checker.update_index_result(item["id"], result)
+            
+            # Update progress counter
+            progress_counter["completed"] += 1
+            
+            # Update job progress every 10 domains (to reduce DB writes)
+            if progress_counter["completed"] % 10 == 0 or progress_counter["completed"] == progress_counter["total"]:
+                checker.update_job_progress(job_id)
+                print(f"[Job {job_id[:8]}] Progress: {progress_counter['completed']}/{progress_counter['total']}")
+            
+        except Exception as e:
+            print(f"[Job {job_id[:8]}] Error checking {item['domain']}: {str(e)}")
+
+
 async def process_domain_check_job(job_id: str):
-    """Background task to process domain checking"""
+    """Background task to process domain checking with concurrent requests"""
     conn = get_checker_connection()
     checker = DomainChecker(conn)
     
@@ -27,71 +50,54 @@ async def process_domain_check_job(job_id: str):
         # Update job status
         checker.mark_job_status(job_id, "processing")
         
-        # ========== STEP 1: Google Index Check ==========
-        print(f"[Job {job_id[:8]}] Starting Step 1: Google Index Check")
+        # ========== Google Index Check (Concurrent) ==========
+        print(f"[Job {job_id[:8]}] Starting Google Index Check (Concurrent mode: {MAX_CONCURRENT_REQUESTS} parallel)")
         
         pending = checker.get_pending_domains(job_id, step=1)
         total = len(pending)
         
-        for i, item in enumerate(pending):
-            print(f"[Job {job_id[:8]}] Checking: {item['domain']} ({i+1}/{total})")
-            
-            # Check Google index
-            result = await check_google_index(item["domain"])
-            
-            # Update result
-            checker.update_index_result(item["id"], result)
-            
-            # Update progress
-            checker.update_job_progress(job_id)
-            
-            # Small delay to avoid rate limiting (0.3 seconds)
-            await asyncio.sleep(0.3)
+        if total == 0:
+            print(f"[Job {job_id[:8]}] No domains to check")
+            checker.mark_job_status(job_id, "completed")
+            return
         
-        print(f"[Job {job_id[:8]}] Step 1 completed")
+        print(f"[Job {job_id[:8]}] Checking {total} domains...")
         
-        # ========== STEP 2: Availability Check (if Namecheap configured) ==========
-        if is_namecheap_configured():
-            print(f"[Job {job_id[:8]}] Starting Step 2: Availability Check")
-            
-            # Get domains that passed step 1 (homepage indexed)
-            pending_step2 = checker.get_pending_domains(job_id, step=2)
-            
-            # Process in batches of 50 (Namecheap limit)
-            batch_size = 50
-            for i in range(0, len(pending_step2), batch_size):
-                batch = pending_step2[i:i + batch_size]
-                domains = [item["domain"] for item in batch]
-                
-                print(f"[Job {job_id[:8]}] Checking availability batch: {len(domains)} domains")
-                
-                # Check availability
-                results = await check_availability(domains)
-                
-                # Update results
-                for result in results:
-                    checker.update_availability_result(result["domain"], job_id, result)
-                
-                # Update progress
-                checker.update_job_progress(job_id)
-                
-                # Small delay between batches
-                await asyncio.sleep(1)
-            
-            print(f"[Job {job_id[:8]}] Step 2 completed")
-        else:
-            print(f"[Job {job_id[:8]}] Skipping Step 2 (Namecheap not configured)")
-            # Mark homepage indexed domains as completed without availability check
-            checker.mark_step1_domains_complete(job_id)
+        # Create semaphore for rate limiting
+        semaphore = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
+        
+        # Progress counter (shared across tasks)
+        progress_counter = {"completed": 0, "total": total}
+        
+        # Create tasks for all domains
+        tasks = [
+            check_domain_with_semaphore(semaphore, item, checker, job_id, progress_counter)
+            for item in pending
+        ]
+        
+        # Execute all tasks concurrently
+        start_time = datetime.now()
+        await asyncio.gather(*tasks)
+        end_time = datetime.now()
+        
+        # Calculate speed
+        duration = (end_time - start_time).total_seconds()
+        speed = total / duration if duration > 0 else 0
+        
+        print(f"[Job {job_id[:8]}] Completed {total} domains in {duration:.1f}s ({speed:.1f} domains/sec)")
+        
+        # Final progress update
+        checker.update_job_progress(job_id)
         
         # Mark job as completed
         checker.mark_job_status(job_id, "completed")
-        checker.update_job_progress(job_id)
         
         print(f"[Job {job_id[:8]}] Job completed!")
         
     except Exception as e:
         print(f"[Job {job_id[:8]}] Error: {str(e)}")
+        import traceback
+        traceback.print_exc()
         checker.mark_job_status(job_id, "error")
     
     finally:
@@ -110,6 +116,7 @@ async def start_domain_check(
     
     - Accepts list of domains
     - Returns job_id for tracking progress
+    - Uses concurrent processing for speed (25 parallel requests)
     """
     # Validate input
     if not domains:
@@ -160,7 +167,7 @@ async def start_domain_check(
         "data": {
             "job_id": job_id,
             "total_domains": len(clean_domains),
-            "message": "Processing started"
+            "message": f"Processing started ({MAX_CONCURRENT_REQUESTS} concurrent requests)"
         }
     }
 
@@ -185,9 +192,9 @@ async def get_job_status(job_id: str):
 @router.get("/results/{job_id}")
 async def get_job_results(
     job_id: str,
-    result_type: str = Query("available", description="Type: available, no_homepage, homepage_indexed, all")
+    result_type: str = Query("homepage_indexed", description="Type: homepage_indexed, all")
 ):
-    """Get results of a checking job"""
+    """Get results of a checking job (only homepage indexed domains)"""
     conn = get_checker_connection()
     checker = DomainChecker(conn)
     
@@ -213,7 +220,7 @@ async def get_job_results(
 @router.get("/export/{job_id}")
 async def export_job_results(
     job_id: str,
-    result_type: str = Query("available", description="Type: available, no_homepage, homepage_indexed")
+    result_type: str = Query("homepage_indexed", description="Type: homepage_indexed, all")
 ):
     """Export job results as CSV"""
     conn = get_checker_connection()
@@ -231,22 +238,22 @@ async def export_job_results(
     output = io.StringIO()
     writer = csv.writer(output)
     
-    # Header
-    writer.writerow(["Domain", "Indexed Pages", "Homepage Indexed", "Available", "Premium"])
+    # Header (simplified - no availability columns)
+    writer.writerow(["Domain", "Indexed Pages", "Homepage Indexed", "Wayback URL"])
     
     # Data
     for r in results:
+        wayback_url = f"https://web.archive.org/web/*/{r['domain']}"
         writer.writerow([
             r["domain"],
             r["indexed_pages"],
             "Yes" if r["homepage_indexed"] else "No",
-            "Yes" if r["is_available"] else ("No" if r["is_available"] is False else "N/A"),
-            "Yes" if r["is_premium"] else ("No" if r["is_premium"] is False else "N/A")
+            wayback_url
         ])
     
     output.seek(0)
     
-    filename = f"{result_type}_domains_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+    filename = f"homepage_indexed_domains_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
     
     return StreamingResponse(
         iter([output.getvalue()]),
@@ -277,7 +284,6 @@ async def get_job_history(
             "total_domains": row["total_domains"],
             "indexed": row["indexed_count"],
             "homepage_indexed": row["homepage_indexed_count"],
-            "available": row["available_count"],
             "created_at": row["created_at"],
             "completed_at": row["completed_at"]
         })
@@ -296,7 +302,7 @@ async def get_checker_config():
     return {
         "success": True,
         "data": {
-            "serper_configured": True,  # We have API key
-            "namecheap_configured": is_namecheap_configured()
+            "serper_configured": True,
+            "max_concurrent": MAX_CONCURRENT_REQUESTS
         }
     }
